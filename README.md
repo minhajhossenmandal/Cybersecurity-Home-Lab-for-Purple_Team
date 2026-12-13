@@ -1,2 +1,3 @@
 # Cybersecurity-Home-Lab-for-Purple_Team
-This home lab combines offensive and defensive side cybersecurity. We can use it for practicing pen testing or SOC skills with realistic and isolated environment to upgrade our skill to next level.
+A virtualized cybersecurity lab built with Oracle VirtualBox to practice offensive and defensive side of cybersecurity using multiple tools and methodologies. The primary objective is to simulate a small enterprise IT environment and practice offensive security, defensive security, security monitoring, and incident response.
+
