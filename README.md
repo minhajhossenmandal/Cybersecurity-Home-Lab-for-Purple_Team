@@ -148,6 +148,87 @@ To ensure safety the lab uses isolated nat network
   - Test connectivity from Windows (open PowerShell): `Test-NetConnection YOUR-UBUNTU-SERVER-IP -Port 8000`
   - Then: `Test-NetConnection YOUR-UBUNTU-SERVER-IP -Port 9997` (TcpTestSucceeded : True)
 - Install Splunk Universal Forwarder on Windows 11
+  - Run the windows VM open a browser go to the splunk website. Sign in to your account go to universal forwarder download page and download .msi file for windows.
+  - I faced some problem to login to my account so I use command line to download the .msi file.
+  - Open a CMD or PowerShell and type the command: `$page = (Invoke-WebRequest -Uri "https://www.splunk.com/en_us/download/universal-forwarder.html" -UseBasicParsing).Content
+[regex]::Matches($page, 'data-link="([^"]+windows-x64\.msi)"') | ForEach-Object { $_.Groups[1].Value }`
+  - It will fetch the download link and print on the terminal copy the link and paste inside a browser the .msi file will download.
+  - Now run the installer accept the license agreement next.
+  - If asked which account to run Splunk Forwarder as, select Local System (the default is suitable for this lab).
+  - Set the Universal Forwarder management administrator username and password if the installer asks. These are separate from your Splunk Web credentials.
+  - First it will asks for Deployment server leave it blank for now.
+  - The installer will asks for the receiving indexer: Enter Hostname/IP your ubuntu server IP and Port 9997.
+  - Click next and install.
+
+*Now we'll configure the Windows Universal Forwarder to collect Windows event logs and send them to your Ubuntu Splunk server.*
+- Verify the Universal Forwarder service
+  - On Windows 11, open PowerShell as Administrator and run: `Get-Service SplunkForwarder`
+  - If it shows Stopped, run: `Start-Service SplunkForwarder`
+- Configure Windows Event Log collection
+  - Open PowerShell as Administrator and run: `notepad "C:\Program Files\SplunkUniversalForwarder\etc\system\local\inputs.conf"`
+  - Add the following configuration:
+
+[WinEventLog://Security]\
+disabled = 0\
+index = main
+
+[WinEventLog://System]\
+disabled = 0\
+index = main
+
+[WinEventLog://Application]\
+disabled = 0\
+index = main\
+
+Save the file and close Notepad.\
+These three inputs collect:
+| Log | What it Records |
+| :-- | :-- |
+| Security | Logins, failed logins, account changes and security events |
+| System | 	Windows services, drivers and system activity |
+| Application | Application errors and events |
+
+- Restart the Forwarder: `Restart-Service SplunkForwarder`
+- Verify the configuration: `& "C:\Program Files\SplunkUniversalForwarder\bin\splunk.exe" list forward-server`
+- It will ask for username and password give the forwarder username and password you set when installing. After giving the correct username and password it shows the active forwards.
+- That means your Windows Universal Forwarder is successfully connected to your Ubuntu Splunk server on port 9997.
+
+*Now let's verify whether Windows event logs are actually reaching Splunk.*
+- Search for Windows events in Splunk
+  - Open Splunk Web on your Windows 11 VM: `http://YOUR-UBUNTU-SERVER-IP:8000`
+  - Log in using your Ubuntu Splunk Web credentials.
+  - Go to Search & Reporting and run: `index=main | stats count by host, source, sourcetype` (This will show which hosts and log sources are sending events.)
+  - If all correctly happens the result will show windowseventlog security, system and application logs. If any problem comes give it to AI and troubleshoot the problem. For me the input.conf file was missing after setup then I manually add the file to get results.
+- Setup Sysmon
+  - On windows 11 VM go `https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon?utm_source=chatgpt.com`
+  - Download and extract the ZIP file.
+  - Locate Sysmon64.exe. Open PowerShell as Administrator and navigate to the extracted folder.
+  - Then install Sysmon with its default configuration: `.\Sysmon64.exe -i` (Accept the license agreement when prompted.)
+  - Verify installation: `Get-Service Sysmon64`
+  - Verify Sysmon logs: Open windows event viewer and navigate to Applications and Services Logs → Microsoft → Windows → Sysmon → Operational
+  - You will see Sysmon events (event IDs like 1,5,11,15,22 etc.)
+- Setup Splunk Universal Forwarder to collect Sysmon Operational logs
+  - On Windows 11, open PowerShell as Administrator: `notepad "C:\Program Files\SplunkUniversalForwarder\etc\system\local\inputs.conf"`
+  - Add this section at the bottom:\
+[WinEventLog://Microsoft-Windows-Sysmon/Operational]\
+disabled = 0\
+index = main\
+renderXml = 1\
+Save the file and close Notepad.\
+What does renderXml = 1 do? It tells the forwarder to collect Windows event data in XML format, preserving detailed event fields that are useful for security investigations.
+  - Restart Universal Forwarder: `Restart-Service SplunkForwarder`
+  - Generate test activity. Open another PowerShell window and run: `Get-Process` then `whoami`
+  - Verify in Splunk. Open Splunk Web and run: `index=main sourcetype="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" | stats count by EventCode | sort -count` (it will show sysmon event ids 1, 3, 11 etc)
+- Setup Security Rules for Splunk alerting
+  - We use prebuild security rules for sysmon and splunk.
+  - Go to https://github.com/splunk/security_content/releases/tag/v6.12.0
+  - Go bottom of the page and download DA-ESS-ContentUpdate.spl (or .tar.gz) asset.
+  - Go to Settings > Searches, reports, and alerts in Splunk Web.
+  - In the App dropdown filter at the top, select ES Content Update (DA-ESS-ContentUpdate).
+  - Open Splunk Web. Log in to your Splunk Enterprise Security (ES) search head.
+  - Navigate to Manage Apps. Click the Apps gear icon on the home screen (or go to Apps > Manage Apps from the top menu).
+  - Upload the package. Click Install app from file, select the downloaded DA-ESS-ContentUpdate.spl file, and click Upload. (Check Upgrade app if you are updating an existing ESCU installation).
+  - Restart Splunk. Follow the prompt to restart Splunk services to complete the installation
 
 ### Phase 4: AD and DNS setup
 
